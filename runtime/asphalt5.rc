@@ -1,0 +1,33 @@
+#include <windows.h>
+
+1 ICON "asphalt5_icon.ico"
+1 RT_MANIFEST "asphalt5.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION     3,3,7,0
+PRODUCTVERSION  3,3,7,0
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          VOS_NT_WINDOWS32
+FILETYPE        VFT_APP
+FILESUBTYPE     0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName",      "Asphalt 5 Native"
+            VALUE "FileDescription",  "Asphalt 5 HD (Native Windows x64)"
+            VALUE "FileVersion",      "3.3.7.0"
+            VALUE "InternalName",     "Asphalt5"
+            VALUE "LegalCopyright",   "Asphalt 5 Native Contributors"
+            VALUE "OriginalFilename", "asphalt5_win.exe"
+            VALUE "ProductName",      "Asphalt 5 HD"
+            VALUE "ProductVersion",   "3.3.7.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

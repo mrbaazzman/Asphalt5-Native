@@ -1,0 +1,96 @@
+# ---------------------------------------------------------------------------
+# Game data and binaries — never commit these.
+# The toolchain needs them locally, but they are the publisher's property.
+# ---------------------------------------------------------------------------
+*.apk
+*.obb
+*.so
+*.dex
+gamedata/
+gamedata_341/
+gamedata_324/
+_gamedata_backup/
+A5 3.2.4/
+hires/
+game/
+data/
+
+# Extracted APK / apktool contents
+analysis/apk_extract/
+analysis/apk_extract_*/
+analysis/apktool_out/
+analysis/apktool_out_*/
+analysis/apk/
+
+# ---------------------------------------------------------------------------
+# Build outputs & generated translation units
+# ---------------------------------------------------------------------------
+build/
+build_341/
+build_324/
+out/
+dist/
+*.exe
+*.o
+*.obj
+*.a
+*.lib
+*.dll
+*.pdb
+*.ilk
+*.exp
+*.zip
+
+# Reproducible large analysis artefacts
+analysis/reports/pcode*
+analysis/reports/*.stamp
+!analysis/reports/*.md
+analysis/data-manifest.sha256
+analysis/evidence/
+
+# Ghidra projects
+analysis/ghidra-*/
+analysis/ghidra-work*/
+
+# ---------------------------------------------------------------------------
+# Captures, user data, and scratch
+# ---------------------------------------------------------------------------
+*.bmp
+*.tga
+*.ppm
+*.png
+*.wav
+*.mp4
+build_*.log
+build_*.txt
+*.log
+*.lnk
+*.ico
+*.res
+userdata/
+userdata_*/
+capture/
+!docs/**/*.svg
+!docs/**/*.png
+
+# ---------------------------------------------------------------------------
+# Python / editor / OS noise
+# ---------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+
+.vs/
+.vscode/
+.idea/
+*.user
+*.swp
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Local environment
+.env
