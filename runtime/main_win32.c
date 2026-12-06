@@ -388,6 +388,18 @@ int main(int argc, char **argv) {
         c.r0 = env; c.r1 = DUMMY_THIZ;
         run_guest(&c, FN_RENDERER_RENDER);
 
+#if FN_SET_STOP_ON_MUSIC != 0u
+        {
+            int done_id;
+            while ((done_id = audio_win32_poll_completed_big()) >= 0) {
+                Cpu dc;
+                memset(&dc, 0, sizeof(dc));
+                dc.r0 = (uint32_t)done_id;
+                run_guest(&dc, FN_SET_STOP_ON_MUSIC);
+            }
+        }
+#endif
+
         if (frame == 4) {
             memset(&c, 0, sizeof(c));
             c.r0 = env; c.r1 = DUMMY_THIZ;

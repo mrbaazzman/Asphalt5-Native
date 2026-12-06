@@ -55,6 +55,8 @@
 #define FN_KEY_DOWN              0x05d62cu
 #define FN_KEY_UP                0x05d634u
 #define FN_NATIVE_ACCEL          0x05cfe4u
+#define FN_SET_STOP_ON_MUSIC     0x05f924u
+#define FN_SCENE_UPDATE_CAMERA   0x098d3cu
 
 #define FN_TRAILER_CREATE        0x0beb1cu
 #define FN_CMATRIX_MULT          0x13e1acu
@@ -151,6 +153,9 @@
 #define FN_KEY_DOWN              0x072a74u
 #define FN_KEY_UP                0x072a7cu
 #define FN_NATIVE_ACCEL          0x0723c4u
+#define FN_SET_STOP_ON_MUSIC     0u
+#define FN_SCENE_UPDATE_CAMERA   0x0d1950u
+#define FN_VOX_EMITTER_IS_DONE   0x1de5e4u
 
 #define FN_TRAILER_CREATE        0x0f1e08u
 #define FN_CMATRIX_MULT          0x153478u
@@ -246,6 +251,8 @@
 #define FN_KEY_DOWN              0x05de30u
 #define FN_KEY_UP                0x05de38u
 #define FN_NATIVE_ACCEL          0x05dbe8u
+#define FN_SET_STOP_ON_MUSIC     0x07e85cu
+#define FN_SCENE_UPDATE_CAMERA   0x0bc3c8u
 
 #define FN_TRAILER_CREATE        0x0ddb0cu
 #define FN_CMATRIX_MULT          0x13ef5cu

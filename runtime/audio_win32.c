@@ -37,6 +37,7 @@ typedef struct {
     int      sample_rate;
     int      loaded;
     int      is_big;
+    int      loop_big;
 } SoundAsset;
 
 typedef struct {
@@ -60,6 +61,36 @@ static HANDLE           g_event = NULL;
 static volatile LONG    g_running = 0;
 static int              g_aud_trace = -1;
 static DWORD            g_t0_ms = 0;
+
+#define COMPLETED_BIG_CAP 32
+static int              g_completed_big[COMPLETED_BIG_CAP];
+static int              g_completed_head = 0;
+static int              g_completed_tail = 0;
+
+static void completed_big_push_locked(int id) {
+    for (int i = g_completed_head; i != g_completed_tail; i = (i + 1) % COMPLETED_BIG_CAP) {
+        if (g_completed_big[i] == id) return;
+    }
+    int next = (g_completed_tail + 1) % COMPLETED_BIG_CAP;
+    if (next == g_completed_head) return;
+    g_completed_big[g_completed_tail] = id;
+    g_completed_tail = next;
+}
+
+static void completed_big_remove_locked(int id) {
+    int out = g_completed_head;
+    int new_q[COMPLETED_BIG_CAP];
+    int count = 0;
+    for (int i = g_completed_head; i != g_completed_tail; i = (i + 1) % COMPLETED_BIG_CAP) {
+        if (id >= 0 && g_completed_big[i] != id) {
+            new_q[count++] = g_completed_big[i];
+        }
+    }
+    g_completed_head = 0;
+    g_completed_tail = count;
+    for (int i = 0; i < count; i++) g_completed_big[i] = new_q[i];
+    (void)out;
+}
 
 /* WASAPI state */
 static int              g_use_wasapi = 0;
@@ -127,6 +158,7 @@ static void mix_into_stereo_float(float *lr, int nframes, int out_rate) {
                     idx0 = (uint32_t)vc->pos;
                 } else {
                     vc->active = 0;
+                    if (vc->is_big) completed_big_push_locked(vc->id);
                     break;
                 }
             }
@@ -554,11 +586,17 @@ static void load_ogg_asset(int id, int is_big) {
 
     if (g_cs_init) EnterCriticalSection(&g_cs);
     g_sounds[id].pcm = pcm;
+    const char *clip_env = is_big ? getenv("ASPHALT5_TEST_CLIP_MS") : NULL;
+    if (clip_env && atoi(clip_env) > 0 && rate > 0) {
+        uint64_t cap_frames = ((uint64_t)rate * (uint64_t)atoi(clip_env)) / 1000u;
+        if (cap_frames > 0 && cap_frames < (uint64_t)frames) frames = (int)cap_frames;
+    }
     g_sounds[id].frames = (uint32_t)frames;
     g_sounds[id].channels = ch;
     g_sounds[id].sample_rate = rate > 0 ? rate : 44100;
     g_sounds[id].loaded = 1;
     g_sounds[id].is_big = is_big;
+    if (is_big) g_sounds[id].loop_big = 0;
     if (g_cs_init) LeaveCriticalSection(&g_cs);
 }
 
@@ -581,6 +619,7 @@ static void start_voice(int id, int inst, int is_big, float vol) {
     if (!g_sounds[id].loaded || !g_cs_init) return;
 
     EnterCriticalSection(&g_cs);
+    if (is_big) completed_big_remove_locked(id);
     int slot = -1;
     for (int i = 0; i < MAX_VOICES; i++) {
         if (g_voices[i].active && g_voices[i].id == id && g_voices[i].inst == inst && g_voices[i].is_big == is_big) {
@@ -605,7 +644,7 @@ static void start_voice(int id, int inst, int is_big, float vol) {
     g_voices[slot].id = id;
     g_voices[slot].inst = inst;
     g_voices[slot].is_big = is_big;
-    if (!is_big) g_voices[slot].loop = 0;
+    g_voices[slot].loop = is_big ? g_sounds[id].loop_big : 0;
     g_voices[slot].vol = vol;
     g_voices[slot].pitch = 1.0f;
     g_voices[slot].pos = 0.0;
@@ -651,6 +690,7 @@ void audio_stop_sound(int id, int inst) {
             g_voices[i].active = 0;
         }
     }
+    if (inst < 0) completed_big_remove_locked(id);
     LeaveCriticalSection(&g_cs);
 }
 void audio_stop_sound_big(int id) { audio_stop_sound(id, -1); }
@@ -659,14 +699,38 @@ void audio_stop_all_sounds(void) {
     if (!g_cs_init) return;
     EnterCriticalSection(&g_cs);
     for (int i = 0; i < MAX_VOICES; i++) g_voices[i].active = 0;
+    completed_big_remove_locked(-1);
     LeaveCriticalSection(&g_cs);
 }
 
 void audio_stop_all_big(void) {
+    audio_stop_all_big_except(-1);
+}
+
+void audio_stop_all_big_except(int except_id) {
     if (!g_cs_init) return;
     EnterCriticalSection(&g_cs);
     for (int i = 0; i < MAX_VOICES; i++) {
-        if (g_voices[i].is_big) g_voices[i].active = 0;
+        if (g_voices[i].active && g_voices[i].is_big && g_voices[i].id != except_id) {
+            int vid = g_voices[i].id;
+            g_voices[i].active = 0;
+            completed_big_remove_locked(vid);
+        }
+    }
+    if (except_id < 0) completed_big_remove_locked(-1);
+    LeaveCriticalSection(&g_cs);
+}
+
+void audio_stop_all_pool(int except_id) {
+    if (!g_cs_init) return;
+    EnterCriticalSection(&g_cs);
+    for (int i = 0; i < MAX_VOICES; i++) {
+        if (g_voices[i].active && !g_voices[i].is_big && g_voices[i].id != except_id) {
+            g_voices[i].active = 0;
+        }
+    }
+    if (g_aud_trace > 0) {
+        fprintf(stderr, "[%5lu ms] stop_all_pool(except=%d)\n", (unsigned long)aud_ms(), except_id);
     }
     LeaveCriticalSection(&g_cs);
 }
@@ -678,10 +742,48 @@ void audio_unload_sound(int id) {
     if (g_sounds[id].pcm) { free(g_sounds[id].pcm); g_sounds[id].pcm = NULL; }
     g_sounds[id].loaded = 0;
     g_sounds[id].frames = 0;
+    g_sounds[id].loop_big = 0;
+    completed_big_remove_locked(id);
     LeaveCriticalSection(&g_cs);
 }
 void audio_unload_sound_big(int id) { audio_unload_sound(id); }
-void audio_reset_sound(int id) { audio_stop_sound(id, -1); }
+void audio_reset_sound(int id) {
+    audio_stop_sound(id, -1);
+    if (id >= 0 && id < MAX_SOUNDS && g_cs_init) {
+        EnterCriticalSection(&g_cs);
+        g_sounds[id].loop_big = 0;
+        LeaveCriticalSection(&g_cs);
+    }
+}
+
+int audio_is_playing_big(int id) {
+    if (id < 0 || id >= MAX_SOUNDS || !g_cs_init) return 0;
+    int playing = 0;
+    EnterCriticalSection(&g_cs);
+    for (int i = 0; i < MAX_VOICES; i++) {
+        if (g_voices[i].active && !g_voices[i].paused && g_voices[i].is_big && g_voices[i].id == id) {
+            playing = 1;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_cs);
+    return playing;
+}
+
+int audio_win32_poll_completed_big(void) {
+    if (!g_cs_init) return -1;
+    int id = -1;
+    EnterCriticalSection(&g_cs);
+    if (g_completed_head != g_completed_tail) {
+        id = g_completed_big[g_completed_head];
+        g_completed_head = (g_completed_head + 1) % COMPLETED_BIG_CAP;
+    }
+    if (id >= 0 && g_aud_trace > 0) {
+        fprintf(stderr, "[%5lu ms] completed_big(id=%d)\n", (unsigned long)aud_ms(), id);
+    }
+    LeaveCriticalSection(&g_cs);
+    return id;
+}
 
 void audio_set_volume(int id, int inst, float vol) {
     if (!g_cs_init) return;
@@ -707,8 +809,9 @@ void audio_set_pitch(int id, int inst, float pitch) {
 }
 
 void audio_set_loop_big(int id, int loop) {
-    if (!g_cs_init) return;
+    if (id < 0 || id >= MAX_SOUNDS || !g_cs_init) return;
     EnterCriticalSection(&g_cs);
+    g_sounds[id].loop_big = loop ? 1 : 0;
     for (int i = 0; i < MAX_VOICES; i++) {
         if (g_voices[i].active && g_voices[i].id == id && g_voices[i].is_big) {
             g_voices[i].loop = loop ? 1 : 0;

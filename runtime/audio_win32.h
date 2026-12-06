@@ -19,9 +19,14 @@ void audio_stop_sound(int id, int inst);
 void audio_stop_sound_big(int id);
 void audio_stop_all_sounds(void);
 void audio_stop_all_big(void);
+void audio_stop_all_big_except(int except_id);
+void audio_stop_all_pool(int except_id);
 void audio_unload_sound(int id);
 void audio_unload_sound_big(int id);
 void audio_reset_sound(int id);
+
+int  audio_is_playing_big(int id);
+int  audio_win32_poll_completed_big(void);
 
 void audio_set_volume(int id, int inst, float vol);
 void audio_set_volume_big(int id, float vol);

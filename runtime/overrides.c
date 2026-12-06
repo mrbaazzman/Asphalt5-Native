@@ -130,9 +130,13 @@ static void mat4_mul(uint8_t *mem, uint32_t dst_addr, uint32_t lhs_addr, uint32_
     memcpy(mem + dst_addr, O, sizeof(O));
 }
 
+static int s_in_scene_update_camera = 0;
+
 static void sync_cgamesettings(uint8_t *mem) {
     if ((ld4(mem, ADDR_CGS_GUARD) & 1u) != 0u) {
-        mem[ADDR_CGS_INSTANCE + 0x04u] = 1u; /* Accelerometer tilt mode for PC steering */
+        if (!s_in_scene_update_camera) {
+            mem[ADDR_CGS_INSTANCE + 0x04u] = 1u; /* Accelerometer tilt mode for PC steering */
+        }
         mem[ADDR_CGS_INSTANCE + 0x0cu] = controls_get_auto_accel() ? 1u : 0u;
     }
 }
@@ -644,7 +648,32 @@ int call_override(Cpu *c, uint8_t *mem, uint32_t target) {
     }
 #endif
 
+    if (target == FN_SCENE_UPDATE_CAMERA && !s_in_scene_update_camera) {
+        uint8_t saved_mode = mem[ADDR_CGS_INSTANCE + 0x04u];
+        mem[ADDR_CGS_INSTANCE + 0x04u] = 0u;
+        s_in_scene_update_camera = 1;
+        call_original_target(c, mem, FN_SCENE_UPDATE_CAMERA);
+        s_in_scene_update_camera = 0;
+        mem[ADDR_CGS_INSTANCE + 0x04u] = saved_mode;
+        return 1;
+    }
+
 #ifdef EDITION_324
+    if (target == FN_VOX_EMITTER_IS_DONE) {
+        int32_t cur_state = (int32_t)ld4(mem, c->r0 + 0x90u);
+        int32_t next_state = (int32_t)ld4(mem, c->r0 + 0x94u);
+        if (cur_state == 3) {
+            c->r0 = (next_state == 3) ? 1u : 0u;
+        } else if (cur_state == 0) {
+            c->r0 = (next_state == 0) ? 1u : 0u;
+        } else if (cur_state == -1 && next_state == -1) {
+            /* End-of-stream marker from ProcessNonNativeData/ProcessNativeData */
+            c->r0 = 1u;
+        } else {
+            c->r0 = 0u;
+        }
+        return 1;
+    }
     if (target == 0x001f78e8u) {
         uint32_t a = ld4(mem, c->r0);
         uint32_t b = ld4(mem, c->r1);

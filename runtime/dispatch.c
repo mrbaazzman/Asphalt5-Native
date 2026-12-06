@@ -98,6 +98,10 @@ DEF_OV_WRAP(vid_apply,         FN_VID_APPLY_SETTINGS)
 DEF_OV_WRAP(vid_do_action,     FN_VID_DO_ACTION)
 DEF_OV_WRAP(vid_render,        FN_VID_RENDER)
 DEF_OV_WRAP(vid_get_menu_str,  FN_VID_GET_MENU_STR)
+DEF_OV_WRAP(scene_update_cam,  FN_SCENE_UPDATE_CAMERA)
+#ifdef EDITION_324
+DEF_OV_WRAP(vox_is_done,       FN_VOX_EMITTER_IS_DONE)
+#endif
 #ifdef EDITION_WVGA_854
 DEF_OV_WRAP(sprite_paint_frm,  FN_SPRITE_PAINT_FRAME)
 DEF_OV_WRAP(lib3d_paint_2d,    FN_LIB3D_PAINT_2D_MOD)
@@ -141,6 +145,10 @@ static void install_overrides(void) {
     INSTALL_OV(vid_do_action,     FN_VID_DO_ACTION);
     INSTALL_OV(vid_render,        FN_VID_RENDER);
     INSTALL_OV(vid_get_menu_str,  FN_VID_GET_MENU_STR);
+    INSTALL_OV(scene_update_cam,  FN_SCENE_UPDATE_CAMERA);
+#ifdef EDITION_324
+    INSTALL_OV(vox_is_done,       FN_VOX_EMITTER_IS_DONE);
+#endif
 #ifdef EDITION_WVGA_854
     INSTALL_OV(sprite_paint_frm,  FN_SPRITE_PAINT_FRAME);
     INSTALL_OV(lib3d_paint_2d,    FN_LIB3D_PAINT_2D_MOD);

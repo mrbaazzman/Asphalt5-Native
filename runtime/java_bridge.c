@@ -388,6 +388,12 @@ int java_bridge_dispatch(Cpu *c, uint8_t *mem, uint32_t target) {
             c->r0 = 0;
             return 1;
         }
+#ifndef M2_BOOT_STUB
+        if (strcmp(m, "isMediaPlaying") == 0) {
+            c->r0 = (uint32_t)audio_is_playing_big((int)c->r3);
+            return 1;
+        }
+#endif
         c->r0 = 0;
         return 1;
     }
@@ -511,7 +517,8 @@ int java_bridge_dispatch(Cpu *c, uint8_t *mem, uint32_t target) {
         if (strcmp(m, "stopSound") == 0)          { audio_stop_sound((int)c->r3, (int)arg1); c->r0 = 0; return 1; }
         if (strcmp(m, "stopSoundBig") == 0)       { audio_stop_sound_big((int)c->r3); c->r0 = 0; return 1; }
         if (strcmp(m, "stopAllSounds") == 0)      { audio_stop_all_sounds(); c->r0 = 0; return 1; }
-        if (strcmp(m, "stopAllBig") == 0)         { audio_stop_all_big(); c->r0 = 0; return 1; }
+        if (strcmp(m, "stopAllBig") == 0)         { audio_stop_all_big_except((int)c->r3); c->r0 = 0; return 1; }
+        if (strcmp(m, "stopAllPool") == 0)        { audio_stop_all_pool((int)c->r3); c->r0 = 0; return 1; }
         if (strcmp(m, "unloadSound") == 0)        { audio_unload_sound((int)c->r3); c->r0 = 0; return 1; }
         if (strcmp(m, "unloadSoundBig") == 0)     { audio_unload_sound_big((int)c->r3); c->r0 = 0; return 1; }
         if (strcmp(m, "resetSound") == 0)         { audio_reset_sound((int)c->r3); c->r0 = 0; return 1; }
