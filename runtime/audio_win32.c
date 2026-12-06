@@ -125,6 +125,17 @@ static uint64_t         g_stream_mix_calls = 0;
 static uint64_t         g_stream_waits = 0;
 static uint64_t         g_stream_writes = 0;
 
+/* Dedicated movie MP4 PCM ring buffer + BGM/SFX ducking flag */
+#define MOVIE_RING_FRAMES 65536u
+static int16_t          g_movie_ring[MOVIE_RING_FRAMES * 2u];
+static uint32_t         g_movie_wr = 0u;
+static uint32_t         g_movie_rd = 0u;
+static int              g_movie_rate = 44100;
+static int              g_movie_ch = 2;
+static volatile LONG    g_movie_active = 0;
+static volatile LONG    g_movie_duck = 0;
+static double           g_movie_pos = 0.0;
+
 static DWORD aud_ms(void) {
     DWORD now = GetTickCount();
     if (g_t0_ms == 0) g_t0_ms = now;
@@ -135,6 +146,7 @@ static void mix_into_stereo_float(float *lr, int nframes, int out_rate) {
     memset(lr, 0, (size_t)nframes * 2u * sizeof(float));
 
     EnterCriticalSection(&g_cs);
+    if (g_movie_duck) goto mix_streams;
     for (int v = 0; v < MAX_VOICES; v++) {
         Voice *vc = &g_voices[v];
         if (!vc->active || vc->paused) continue;
@@ -182,6 +194,37 @@ static void mix_into_stereo_float(float *lr, int nframes, int out_rate) {
             lr[i * 2 + 0] += sL * gain;
             lr[i * 2 + 1] += sR * gain;
             vc->pos += step;
+        }
+    }
+
+mix_streams:
+    if (g_movie_active) {
+        uint32_t m_avail = g_movie_wr - g_movie_rd;
+        if (m_avail > 0u && out_rate > 0) {
+            double step = (double)g_movie_rate / (double)out_rate;
+            if (step < 0.05) step = 0.05;
+            if (step > 4.0) step = 4.0;
+            const float mgain = 1.0f / 32768.0f;
+            for (int i = 0; i < nframes; i++) {
+                uint32_t idx0 = (uint32_t)g_movie_pos;
+                if (idx0 >= m_avail) break;
+                uint32_t idx1 = (idx0 + 1u < m_avail) ? (idx0 + 1u) : idx0;
+                double frac = g_movie_pos - (double)idx0;
+                uint32_t s0 = (g_movie_rd + idx0) & (MOVIE_RING_FRAMES - 1u);
+                uint32_t s1 = (g_movie_rd + idx1) & (MOVIE_RING_FRAMES - 1u);
+                float l0 = (float)g_movie_ring[s0 * 2u + 0u];
+                float r0 = (float)g_movie_ring[s0 * 2u + 1u];
+                float l1 = (float)g_movie_ring[s1 * 2u + 0u];
+                float r1 = (float)g_movie_ring[s1 * 2u + 1u];
+                lr[i * 2 + 0] += (l0 + (l1 - l0) * (float)frac) * mgain;
+                lr[i * 2 + 1] += (r0 + (r1 - r0) * (float)frac) * mgain;
+                g_movie_pos += step;
+            }
+            uint32_t consumed = (uint32_t)g_movie_pos;
+            if (consumed > m_avail) consumed = m_avail;
+            g_movie_rd += consumed;
+            g_movie_pos -= (double)consumed;
+            if (g_movie_rd == g_movie_wr) g_movie_pos = 0.0;
         }
     }
 
@@ -922,4 +965,62 @@ int audio_win32_stream_write(const uint8_t *pcm, int bytes) {
         }
     }
     return written * bpf;
+}
+
+void audio_win32_set_movie_duck(int duck) {
+    g_movie_duck = duck ? 1 : 0;
+}
+
+void audio_win32_movie_audio_begin(int sample_rate, int channels) {
+    if (!g_cs_init) return;
+    EnterCriticalSection(&g_cs);
+    g_movie_rate   = (sample_rate >= 8000 && sample_rate <= 96000) ? sample_rate : 44100;
+    g_movie_ch     = (channels == 1) ? 1 : 2;
+    g_movie_wr     = 0u;
+    g_movie_rd     = 0u;
+    g_movie_pos    = 0.0;
+    g_movie_duck   = 1;
+    g_movie_active = 1;
+    LeaveCriticalSection(&g_cs);
+}
+
+void audio_win32_movie_audio_end(void) {
+    g_movie_active = 0;
+    g_movie_duck   = 0;
+    if (!g_cs_init) return;
+    EnterCriticalSection(&g_cs);
+    g_movie_wr  = 0u;
+    g_movie_rd  = 0u;
+    g_movie_pos = 0.0;
+    LeaveCriticalSection(&g_cs);
+}
+
+uint32_t audio_win32_movie_audio_queued_frames(void) {
+    if (!g_cs_init || !g_movie_active) return 0u;
+    EnterCriticalSection(&g_cs);
+    uint32_t q = g_movie_wr - g_movie_rd;
+    LeaveCriticalSection(&g_cs);
+    return q;
+}
+
+int audio_win32_movie_audio_push(const int16_t *pcm, int frames) {
+    if (!pcm || frames <= 0 || !g_cs_init || !g_movie_active) return 0;
+    int ch = g_movie_ch;
+    int pushed = 0;
+    EnterCriticalSection(&g_cs);
+    uint32_t used = g_movie_wr - g_movie_rd;
+    uint32_t room = (used < MOVIE_RING_FRAMES) ? (MOVIE_RING_FRAMES - 1u - used) : 0u;
+    int take = frames;
+    if ((uint32_t)take > room) take = (int)room;
+    for (int i = 0; i < take; i++) {
+        uint32_t slot = (g_movie_wr & (MOVIE_RING_FRAMES - 1u)) * 2u;
+        int16_t l = pcm[i * ch];
+        int16_t r = (ch == 2) ? pcm[i * 2 + 1] : l;
+        g_movie_ring[slot + 0u] = l;
+        g_movie_ring[slot + 1u] = r;
+        g_movie_wr++;
+    }
+    pushed = take;
+    LeaveCriticalSection(&g_cs);
+    return pushed;
 }

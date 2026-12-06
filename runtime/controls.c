@@ -1202,3 +1202,18 @@ void controls_poll(int in_race, int is_tilt_scheme, uint32_t act_obj, int menu_o
 
     controls_poll_state(in_race, is_tilt_scheme, act_obj, menu_open, &snap, (uint32_t)GetTickCount());
 }
+
+int controls_poll_movie_skip(void) {
+    static int prev_pad_skip = 0;
+    PadSnapshot snap;
+    sample_pad(&snap);
+    int down = 0;
+    if (snap.xi_ok) {
+        if (snap.xi.wButtons & (0x1000u | 0x2000u | 0x0010u)) down = 1;
+    } else if (snap.joy_ok) {
+        if (snap.joy.dwButtons & (0x1u | 0x2u | 0x80u | 0x100u | 0x200u)) down = 1;
+    }
+    int edge = (down && !prev_pad_skip);
+    prev_pad_skip = down;
+    return edge;
+}

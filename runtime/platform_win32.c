@@ -13,6 +13,7 @@
 #include "platform.h"
 #include "controls.h"
 #include "video.h"
+#include "movie_win32.h"
 
 typedef void *EGLDisplay;
 typedef void *EGLConfig;
@@ -252,6 +253,9 @@ static LRESULT CALLBACK platform_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
             return 0;
         }
         if (wp == VK_F4 && (GetKeyState(VK_MENU) & 0x8000)) { g_quit = 1; return 0; }
+        if (wp == VK_ESCAPE || wp == VK_SPACE || wp == VK_RETURN || wp == VK_BACK) {
+            movie_win32_notify_skip_input();
+        }
         controls_handle_win32_key((uint16_t)wp, 1);
         g_key = (int)wp;
         return 0;
@@ -262,6 +266,7 @@ static LRESULT CALLBACK platform_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM 
         return 0;
     }
     case WM_LBUTTONDOWN:
+        movie_win32_notify_skip_input();
         SetCapture(hwnd);
         g_mouse_down = 1;
         queue_pointer((int)(short)LOWORD(lp), (int)(short)HIWORD(lp), 1);

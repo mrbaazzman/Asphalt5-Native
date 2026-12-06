@@ -29,6 +29,7 @@ RUNTIME = [
     ROOT / "runtime/platform_win32.c",
     ROOT / "runtime/controls.c",
     ROOT / "runtime/audio_win32.c",
+    ROOT / "runtime/movie_win32.c",
     ROOT / "runtime/stb_vorbis.c",
     ROOT / "runtime/video.c",
     ROOT / "runtime/gl_win32.c",
@@ -55,6 +56,8 @@ HEADERS = [
     ROOT / "runtime/installer.h",
     ROOT / "runtime/video.h",
     ROOT / "runtime/thread_win32.h",
+    ROOT / "runtime/audio_win32.h",
+    ROOT / "runtime/movie_win32.h",
 ]
 
 DEBUG = False
@@ -236,7 +239,8 @@ def main() -> int:
                 "-Wl,--major-subsystem-version,6,--minor-subsystem-version,0",
                 "-Wl,--dynamicbase,--high-entropy-va,--nxcompat,--tsaware",
                 *([] if DEBUG else ["-s"]),
-                "-lm", "-lgdi32", "-luser32", "-lwinmm", "-lole32", "-luuid"]
+                "-lm", "-lgdi32", "-luser32", "-lwinmm", "-lole32", "-luuid",
+                "-lmfreadwrite", "-lmfplat", "-lmfuuid"]
     if DEBUG:
         link_cmd.insert(1, "-g")
     link = subprocess.run(link_cmd, capture_output=True, text=True,

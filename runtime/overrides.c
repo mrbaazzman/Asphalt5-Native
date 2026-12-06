@@ -18,6 +18,7 @@
 #include "controls.h"
 #include "video.h"
 #include "platform.h"
+#include "movie_win32.h"
 
 void call_target(Cpu *c, uint8_t *mem, uint32_t target);
 void call_original_target(Cpu *c, uint8_t *mem, uint32_t target);
@@ -348,11 +349,32 @@ static int lookup_pc_btn_index(uint8_t *mem, uint32_t this_ptr, uint32_t slot_id
     return 0;
 }
 
+static uint32_t g_movie_game_ptr = 0;
+
+void overrides_clear_movie_flag(uint8_t *mem) {
+    if (!mem) return;
+    uint32_t gp = g_movie_game_ptr ? g_movie_game_ptr : 0x02000008u;
+    if (guest_ok(gp + 0x1d72u, 1u)) {
+        mem[gp + 0x1d72u] = 0u;
+    }
+}
+
 int call_override(Cpu *c, uint8_t *mem, uint32_t target) {
     if (target == FN_TRAILER_CREATE) {
         call_original_target(c, mem, target);
-        mem[0x02000008u + 0x1d72u] = 0u;
-        fprintf(stderr, "override: GS_TrailerMovie::Create -> skipped intro movie\n");
+#ifdef EDITION_324
+        uint32_t cand = c->r2;
+#else
+        uint32_t cand = c->r1;
+#endif
+        if (cand >= 0x01000000u && guest_ok(cand + 0x1d72u, 1u) && mem[cand + 0x1d72u] == 1u) {
+            g_movie_game_ptr = cand;
+        } else {
+            g_movie_game_ptr = 0x02000008u;
+        }
+        if (!movie_win32_is_playing()) {
+            overrides_clear_movie_flag(mem);
+        }
         return 1;
     }
     if (target == FN_CMATRIX_MULT) {

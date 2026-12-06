@@ -65,6 +65,7 @@ void controls_format_device_status(char *buf, int cap);
 int  controls_handle_win32_key(uint16_t vk, int is_down);
 void controls_clear_pressed_states(void);
 void controls_poll(int in_race, int is_tilt_scheme, uint32_t act_obj, int menu_open);
+int  controls_poll_movie_skip(void);
 int  controls_gamepad_connected(void);
 
 /* Live key / controller capture mode for interactive Flash rebinding. */

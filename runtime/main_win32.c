@@ -20,6 +20,7 @@
 #include "resolution.h"
 #include "audio_win32.h"
 #include "installer.h"
+#include "movie_win32.h"
 
 void call_target(Cpu *c, uint8_t *mem, uint32_t target);
 void guest_dump_call_ring(void);
@@ -32,6 +33,7 @@ void gl_bridge_dump_ppm(const char *path, int w, int h);
 void overrides_set_host_frame(uint32_t frame);
 int  overrides_in_ctrl_menu(void);
 void overrides_adjust_menu_touch(int *px, int *py);
+void overrides_clear_movie_flag(uint8_t *mem);
 
 #define MAIN_STACK_TOP      0x01800000u
 #define CRASH_LOG_PATH      EDITION_CRASH_LOG
@@ -329,11 +331,38 @@ int main(int argc, char **argv) {
     const char *dump_every_s = getenv("ASPHALT5_DUMP_EVERY");
     int dump_every = dump_every_s ? atoi(dump_every_s) : 0;
     const char *auto_taps = getenv("ASPHALT5_AUTO_TAPS");
+    const char *test_movie = getenv("ASPHALT5_TEST_MOVIE");
+    int test_movie_fired = 0;
     int frame = 0;
 
     while (!platform_should_quit()) {
         g_crash_frame = frame;
         platform_poll();
+
+        if (movie_win32_is_playing()) {
+            int dx = 0, dy = 0, dd = 0;
+            while (platform_take_pointer(&dx, &dy, &dd)) {}
+            while (platform_take_game_key(&dx, &dy)) {}
+            (void)platform_take_key();
+
+            int skip_req = controls_poll_movie_skip();
+            if (movie_win32_tick(skip_req)) {
+                movie_win32_render(platform_width(), platform_height());
+                platform_swap();
+                frame++;
+                if (max_frames > 0 && frame >= max_frames) break;
+                continue;
+            }
+            (void)movie_win32_consume_completed();
+            controls_clear_pressed_states();
+            while (platform_take_pointer(&dx, &dy, &dd)) {}
+            while (platform_take_game_key(&dx, &dy)) {}
+            (void)platform_take_key();
+            overrides_clear_movie_flag(g_mem);
+            memset(&c, 0, sizeof(c));
+            c.r0 = env; c.r1 = DUMMY_THIZ;
+            run_guest(&c, FN_NATIVE_RESUME);
+        }
 
         if (auto_taps) {
             const char *p = auto_taps;
@@ -388,6 +417,16 @@ int main(int argc, char **argv) {
         c.r0 = env; c.r1 = DUMMY_THIZ;
         run_guest(&c, FN_RENDERER_RENDER);
 
+        if (movie_win32_is_playing()) {
+            (void)movie_win32_tick(0);
+            movie_win32_render(platform_width(), platform_height());
+        } else if (movie_win32_consume_completed()) {
+            overrides_clear_movie_flag(g_mem);
+            memset(&c, 0, sizeof(c));
+            c.r0 = env; c.r1 = DUMMY_THIZ;
+            run_guest(&c, FN_NATIVE_RESUME);
+        }
+
 #if FN_SET_STOP_ON_MUSIC != 0u
         {
             int done_id;
@@ -414,6 +453,10 @@ int main(int argc, char **argv) {
         }
 
         platform_swap();
+        if (!test_movie_fired && test_movie && *test_movie && frame == 180) {
+            test_movie_fired = 1;
+            (void)movie_win32_play(test_movie);
+        }
         frame++;
         if (max_frames > 0 && frame >= max_frames) break;
     }
@@ -423,6 +466,7 @@ int main(int argc, char **argv) {
     fprintf(stderr, "stats: frames=%d glDraws=%u glTexImage2D=%u glCompressedTexImage2D=%u\n",
             frame, draws, texs, comp);
 
+    movie_win32_shutdown();
     audio_win32_shutdown();
     platform_shutdown();
     return 0;

@@ -18,6 +18,7 @@
 #include "edition.h"
 #include "platform.h"
 #include "audio_win32.h"
+#include "movie_win32.h"
 
 static inline float jni_f64_as_f32(const uint8_t *mem, uint32_t addr) {
     if (!guest_ok(addr, 8)) return 1.0f;
@@ -516,6 +517,12 @@ int java_bridge_dispatch(Cpu *c, uint8_t *mem, uint32_t target) {
         if (strcmp(m, "resumeSoundBig") == 0)     { audio_resume_sound_big((int)c->r3); c->r0 = 0; return 1; }
         if (strcmp(m, "stopSound") == 0)          { audio_stop_sound((int)c->r3, (int)arg1); c->r0 = 0; return 1; }
         if (strcmp(m, "stopSoundBig") == 0)       { audio_stop_sound_big((int)c->r3); c->r0 = 0; return 1; }
+        if (strcmp(m, "loadMovie") == 0) {
+            const char *fn = (c->r3 && guest_ok(c->r3, 1u)) ? (const char *)(mem + c->r3) : "";
+            if (*fn) (void)movie_win32_play(fn);
+            c->r0 = 0;
+            return 1;
+        }
         if (strcmp(m, "stopAllSounds") == 0)      { audio_stop_all_sounds(); c->r0 = 0; return 1; }
         if (strcmp(m, "stopAllBig") == 0)         { audio_stop_all_big_except((int)c->r3); c->r0 = 0; return 1; }
         if (strcmp(m, "stopAllPool") == 0)        { audio_stop_all_pool((int)c->r3); c->r0 = 0; return 1; }

@@ -178,6 +178,34 @@ static void resolve_path(const char *guest_path, int write, char *out, size_t ca
     snprintf(out, cap, "%s/%s", EDITION_GAMEDATA_DIR, rel);
 }
 
+int vfs_resolve_read_path(const char *guest_path, char *out, size_t cap) {
+    if (!guest_path || !*guest_path || !out || cap == 0) return 0;
+    resolve_path(guest_path, 0, out, cap);
+    if (file_exists(out)) return 1;
+    /* Fallback: look by basename across edition/legacy gamedata folders. */
+    const char *base = strrchr(guest_path, '/');
+    const char *bs = strrchr(guest_path, '\\');
+    if (bs && (!base || bs > base)) base = bs;
+    base = base ? (base + 1) : guest_path;
+    if (*base) {
+        const char *dirs[4] = {
+            "hires",
+            EDITION_GAMEDATA_DIR,
+#ifdef EDITION_324
+            "gamedata_324",
+#else
+            "gamedata",
+#endif
+            "gamedata"
+        };
+        for (int i = 0; i < 4; i++) {
+            snprintf(out, cap, "%s/%s", dirs[i], base);
+            if (file_exists(out)) return 1;
+        }
+    }
+    return 0;
+}
+
 static int alloc_file_slot(FILE *f) {
     vfs_lock();
     for (int i = 0; i < VFS_MAX_FILES; i++) {
