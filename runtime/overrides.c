@@ -142,6 +142,11 @@ static void sync_cgamesettings(uint8_t *mem) {
     }
 }
 
+void overrides_sync_frame_settings(uint8_t *mem) {
+    if (!mem) return;
+    sync_cgamesettings(mem);
+}
+
 static const PcAction k_btn_actions[6] = {
     PC_ACT_THROTTLE,
     PC_ACT_BRAKE,

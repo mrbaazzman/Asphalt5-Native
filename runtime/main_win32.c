@@ -34,6 +34,7 @@ void overrides_set_host_frame(uint32_t frame);
 int  overrides_in_ctrl_menu(void);
 void overrides_adjust_menu_touch(int *px, int *py);
 void overrides_clear_movie_flag(uint8_t *mem);
+void overrides_sync_frame_settings(uint8_t *mem);
 
 #define MAIN_STACK_TOP      0x01800000u
 #define CRASH_LOG_PATH      EDITION_CRASH_LOG
@@ -410,6 +411,7 @@ int main(int argc, char **argv) {
         }
 
         overrides_set_host_frame((uint32_t)frame);
+        overrides_sync_frame_settings(g_mem);
         int in_ctrl_menu = overrides_in_ctrl_menu();
         controls_poll((!in_ctrl_menu && !controls_is_capturing()) ? 1 : 0, 1, 1u, in_ctrl_menu);
 

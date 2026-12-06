@@ -56,6 +56,7 @@ static VidPid g_ig_ids[MAX_IG_IDS];
 static int g_ig_count = 0;
 static DWORD g_last_dev_scan_ms = 0;
 static int g_preferred_joy_id = -1;
+static int g_preferred_xi_slot = -1;
 
 /* ---------------- Active controller snapshot ---------------- */
 typedef struct {
@@ -422,13 +423,32 @@ static int joy_axis_available(const JOYCAPSA *c, int idx) {
     return 0;
 }
 
-static int joy_has_activity(const JOYINFOEX *j, const JOYCAPSA *c) {
+static float   g_joy_rest_axes[16][6];
+static uint8_t g_joy_rest_valid[16];
+
+static int joy_has_activity(UINT jid, const JOYINFOEX *j, const JOYCAPSA *c) {
+    if (jid < 16u && !g_joy_rest_valid[jid]) {
+        g_joy_rest_valid[jid] = 1;
+        for (int a = 0; a < 6; a++) {
+            g_joy_rest_axes[jid][a] = joy_axis_norm65k(j, c, a);
+        }
+    }
     if (j->dwButtons != 0u) return 1;
     if (j->dwPOV != 0xFFFFu && j->dwPOV != 65535u) return 1;
-    for (int a = 0; a < 2; a++) {
+    for (int a = 0; a < 6; a++) {
+        if (!joy_axis_available(c, a)) continue;
         float v = joy_axis_norm65k(j, c, a);
-        if (fabsf(v - 32767.5f) > 9000.0f) return 1;
+        float rest = (jid < 16u) ? g_joy_rest_axes[jid][a] : 32767.5f;
+        if (fabsf(v - rest) > 9000.0f) return 1;
     }
+    return 0;
+}
+
+static int xi_has_activity(const XI_GAMEPAD *g) {
+    if (g->wButtons != 0u) return 1;
+    if (g->bLeftTrigger > 20 || g->bRightTrigger > 20) return 1;
+    if (abs(g->sThumbLX) > 2000 || abs(g->sThumbLY) > 2000) return 1;
+    if (abs(g->sThumbRX) > 2000 || abs(g->sThumbRY) > 2000) return 1;
     return 0;
 }
 
@@ -439,25 +459,43 @@ static void sample_pad(PadSnapshot *snap) {
 
     if (p_XInputGetState) {
         int fallback_xi = -1;
+        XI_GAMEPAD fallback_gp = {0};
+        int pref_ok = 0;
+        XI_GAMEPAD pref_gp = {0};
+        int active_xi = -1;
+        XI_GAMEPAD active_gp = {0};
+
         for (int i = 0; i < 4; i++) {
             XI_STATE st;
             if (p_XInputGetState((DWORD)i, &st) == 0) {
                 if (fallback_xi < 0) {
                     fallback_xi = i;
-                    snap->xi_ok = 1;
-                    snap->xi_slot = i;
-                    snap->xi = st.Gamepad;
+                    fallback_gp = st.Gamepad;
                 }
-                int active = (st.Gamepad.wButtons != 0u ||
-                              st.Gamepad.bLeftTrigger > 32 || st.Gamepad.bRightTrigger > 32 ||
-                              abs(st.Gamepad.sThumbLX) > 7000 || abs(st.Gamepad.sThumbLY) > 7000);
-                if (active) {
-                    snap->xi_ok = 1;
-                    snap->xi_slot = i;
-                    snap->xi = st.Gamepad;
-                    break;
+                if (i == g_preferred_xi_slot) {
+                    pref_ok = 1;
+                    pref_gp = st.Gamepad;
+                }
+                if (active_xi < 0 && xi_has_activity(&st.Gamepad)) {
+                    active_xi = i;
+                    active_gp = st.Gamepad;
                 }
             }
+        }
+        if (active_xi >= 0) {
+            g_preferred_xi_slot = active_xi;
+            snap->xi_ok = 1;
+            snap->xi_slot = active_xi;
+            snap->xi = active_gp;
+        } else if (pref_ok) {
+            snap->xi_ok = 1;
+            snap->xi_slot = g_preferred_xi_slot;
+            snap->xi = pref_gp;
+        } else if (fallback_xi >= 0) {
+            g_preferred_xi_slot = fallback_xi;
+            snap->xi_ok = 1;
+            snap->xi_slot = fallback_xi;
+            snap->xi = fallback_gp;
         }
     }
 
@@ -493,7 +531,7 @@ static void sample_pad(PadSnapshot *snap) {
                 pref_jie = jie;
                 pref_caps = caps;
             }
-            if (active_ok < 0 && joy_has_activity(&jie, &caps)) {
+            if (active_ok < 0 && joy_has_activity(j, &jie, &caps)) {
                 active_ok = (int)j;
                 active_jie = jie;
                 active_caps = caps;
@@ -787,6 +825,19 @@ static int key_active_or_pulsed(uint16_t vk) {
     return (g_vk_down[vk] || g_vk_pulsed[vk]) ? 1 : 0;
 }
 
+static int pad_bound_elsewhere(PcAction self, uint8_t kind, uint8_t index, int8_t dir, uint16_t param) {
+    for (int i = 0; i < PC_ACT_COUNT; i++) {
+        if (i == (int)self) continue;
+        const PadBind *pb = &g_binds[i].pad;
+        if (pb->kind != kind) continue;
+        if (kind == PAD_KIND_XI_BTN && pb->param == param) return 1;
+        if (kind == PAD_KIND_XI_AXIS && pb->index == index && pb->dir == dir) return 1;
+        if (kind == PAD_KIND_JOY_POV && (pb->index & 3u) == (index & 3u)) return 1;
+        if (kind == PAD_KIND_JOY_AXIS && pb->index == index && pb->dir == dir) return 1;
+    }
+    return 0;
+}
+
 static float action_strength(PcAction act, const PadSnapshot *snap, float dz) {
     const PcBinding *b = &g_binds[act];
     if (key_active_or_pulsed(b->vk) || key_active_or_pulsed(b->alt_vk)) {
@@ -794,9 +845,44 @@ static float action_strength(PcAction act, const PadSnapshot *snap, float dz) {
     }
     float pv = pad_bind_value(snap, &b->pad, dz);
     if (pv > 0.0f) return pv;
-    if (snap->xi_ok && b->pad.is_auto) {
-        if (act == PC_ACT_STEER_LEFT  && (snap->xi.wButtons & 0x0004u)) return 1.0f;
-        if (act == PC_ACT_STEER_RIGHT && (snap->xi.wButtons & 0x0008u)) return 1.0f;
+
+    /* Keep Left Stick <-> D-Pad dual steering active even after remapping Left/Right. */
+    if (act == PC_ACT_STEER_LEFT || act == PC_ACT_STEER_RIGHT) {
+        int want_dir = (act == PC_ACT_STEER_LEFT) ? -1 : 1;
+        if (snap->xi_ok) {
+            uint16_t dp_mask = (want_dir < 0) ? 0x0004u : 0x0008u;
+            int allow_dp = (b->pad.is_auto ||
+                            (b->pad.kind == PAD_KIND_XI_AXIS && b->pad.index == XI_AXIS_LX &&
+                             !pad_bound_elsewhere(act, PAD_KIND_XI_BTN, 0, 0, dp_mask)));
+            if (allow_dp && (snap->xi.wButtons & dp_mask)) return 1.0f;
+
+            int allow_lx = (b->pad.kind == PAD_KIND_XI_BTN && b->pad.param == dp_mask &&
+                            !pad_bound_elsewhere(act, PAD_KIND_XI_AXIS, XI_AXIS_LX, (int8_t)want_dir, 0));
+            if (allow_lx) {
+                float stick_dz = (dz > 0.30f) ? dz : 0.30f;
+                float sv = xi_axis_value(&snap->xi, XI_AXIS_LX, (int8_t)want_dir, stick_dz);
+                if (sv > 0.0f) return sv;
+            }
+        }
+        if (snap->joy_ok && !b->pad.is_auto) {
+            uint8_t pov_dir = (want_dir < 0) ? 3u : 1u;
+            int allow_pov = (b->pad.kind == PAD_KIND_JOY_AXIS && b->pad.index == 0u &&
+                             !pad_bound_elsewhere(act, PAD_KIND_JOY_POV, pov_dir, 0, 0));
+            if (allow_pov && snap->joy.dwPOV != 0xFFFFu && snap->joy.dwPOV != 65535u) {
+                DWORD p = snap->joy.dwPOV;
+                if (want_dir < 0 && p >= 22500u && p <= 31500u) return 1.0f;
+                if (want_dir > 0 && p >= 4500u && p <= 13500u) return 1.0f;
+            }
+            int allow_ax0 = (b->pad.kind == PAD_KIND_JOY_POV && (b->pad.index & 3u) == pov_dir &&
+                             !pad_bound_elsewhere(act, PAD_KIND_JOY_AXIS, 0, (int8_t)want_dir, 0));
+            if (allow_ax0) {
+                float n65 = joy_axis_norm65k(&snap->joy, &snap->joy_caps, 0);
+                float norm = (n65 - 32767.5f) / 32767.5f;
+                float s = (want_dir < 0) ? -norm : norm;
+                float stick_dz = (dz > 0.30f) ? dz : 0.30f;
+                if (s > stick_dz) return (s - stick_dz) / (1.0f - stick_dz);
+            }
+        }
     }
     return 0.0f;
 }
