@@ -417,6 +417,19 @@ static DWORD WINAPI decode_thread_proc(LPVOID param) {
             if (stream_idx == vid_stream_idx) {
                 query_video_format(sr, vid_stream_idx,
                                    &raw_w, &raw_h, &off_x, &off_y, &vid_w, &vid_h, &vid_stride);
+                fprintf(stderr, "movie: video format changed -> %dx%d stride=%d\n",
+                        vid_w, vid_h, (int)vid_stride);
+            } else if (stream_idx == aud_stream_idx) {
+                IMFMediaType *acur = NULL;
+                if (SUCCEEDED(IMFSourceReader_GetCurrentMediaType(sr, aud_stream_idx, &acur)) && acur) {
+                    IMFMediaType_GetUINT32(acur, &MF_MT_AUDIO_SAMPLES_PER_SECOND, &a_rate);
+                    IMFMediaType_GetUINT32(acur, &MF_MT_AUDIO_NUM_CHANNELS, &a_ch);
+                    IMFMediaType_GetUINT32(acur, &MF_MT_AUDIO_BITS_PER_SAMPLE, &a_bps);
+                    IMFMediaType_Release(acur);
+                    audio_win32_movie_audio_set_format((int)a_rate, (int)a_ch);
+                    fprintf(stderr, "movie: audio format changed -> %uHz %uch %ubps\n",
+                            a_rate, a_ch, a_bps);
+                }
             }
         }
         if (samp) {

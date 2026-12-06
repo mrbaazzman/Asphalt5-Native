@@ -38,6 +38,7 @@ void audio_win32_stream_set_active(int active);
 int  audio_win32_stream_write(const uint8_t *pcm, int bytes);
 
 void audio_win32_movie_audio_begin(int sample_rate, int channels);
+void audio_win32_movie_audio_set_format(int sample_rate, int channels);
 void audio_win32_movie_audio_end(void);
 int  audio_win32_movie_audio_push(const int16_t *pcm, int frames);
 uint32_t audio_win32_movie_audio_queued_frames(void);

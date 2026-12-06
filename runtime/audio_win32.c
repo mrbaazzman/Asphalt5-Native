@@ -134,7 +134,10 @@ static int              g_movie_rate = 44100;
 static int              g_movie_ch = 2;
 static volatile LONG    g_movie_active = 0;
 static volatile LONG    g_movie_duck = 0;
+static int              g_movie_primed = 0;
 static double           g_movie_pos = 0.0;
+static float            g_movie_last_l = 0.0f;
+static float            g_movie_last_r = 0.0f;
 
 static DWORD aud_ms(void) {
     DWORD now = GetTickCount();
@@ -200,14 +203,37 @@ static void mix_into_stereo_float(float *lr, int nframes, int out_rate) {
 mix_streams:
     if (g_movie_active) {
         uint32_t m_avail = g_movie_wr - g_movie_rd;
-        if (m_avail > 0u && out_rate > 0) {
+        if (!g_movie_primed && m_avail >= 1024u) {
+            g_movie_primed = 1;
+        }
+        if (!g_movie_primed) {
+            /* Wait for initial audio prebuffer before mixing to avoid start clicks */
+        } else if (m_avail == 0u) {
+            g_movie_primed = 0;
+            if (g_movie_last_l != 0.0f || g_movie_last_r != 0.0f) {
+                int fade = nframes < 64 ? nframes : 64;
+                for (int i = 0; i < fade; i++) {
+                    float t = (float)(fade - i) / (float)fade;
+                    lr[i * 2 + 0] += g_movie_last_l * t;
+                    lr[i * 2 + 1] += g_movie_last_r * t;
+                }
+                g_movie_last_l = 0.0f;
+                g_movie_last_r = 0.0f;
+            }
+        } else if (out_rate > 0) {
             double step = (double)g_movie_rate / (double)out_rate;
             if (step < 0.05) step = 0.05;
             if (step > 4.0) step = 4.0;
             const float mgain = 1.0f / 32768.0f;
+            int partial_underrun = 0;
+            int fade_idx = 0;
             for (int i = 0; i < nframes; i++) {
                 uint32_t idx0 = (uint32_t)g_movie_pos;
-                if (idx0 >= m_avail) break;
+                if (idx0 >= m_avail) {
+                    if (partial_underrun == 0) fade_idx = i;
+                    partial_underrun = nframes - fade_idx;
+                    break;
+                }
                 uint32_t idx1 = (idx0 + 1u < m_avail) ? (idx0 + 1u) : idx0;
                 double frac = g_movie_pos - (double)idx0;
                 uint32_t s0 = (g_movie_rd + idx0) & (MOVIE_RING_FRAMES - 1u);
@@ -216,9 +242,22 @@ mix_streams:
                 float r0 = (float)g_movie_ring[s0 * 2u + 1u];
                 float l1 = (float)g_movie_ring[s1 * 2u + 0u];
                 float r1 = (float)g_movie_ring[s1 * 2u + 1u];
-                lr[i * 2 + 0] += (l0 + (l1 - l0) * (float)frac) * mgain;
-                lr[i * 2 + 1] += (r0 + (r1 - r0) * (float)frac) * mgain;
+                g_movie_last_l = (l0 + (l1 - l0) * (float)frac) * mgain;
+                g_movie_last_r = (r0 + (r1 - r0) * (float)frac) * mgain;
+                lr[i * 2 + 0] += g_movie_last_l;
+                lr[i * 2 + 1] += g_movie_last_r;
                 g_movie_pos += step;
+            }
+            if (partial_underrun > 0 && (g_movie_last_l != 0.0f || g_movie_last_r != 0.0f)) {
+                int fade = partial_underrun < 64 ? partial_underrun : 64;
+                for (int j = 0; j < fade; j++) {
+                    float t = (float)(fade - j) / (float)fade;
+                    lr[(fade_idx + j) * 2 + 0] += g_movie_last_l * t;
+                    lr[(fade_idx + j) * 2 + 1] += g_movie_last_r * t;
+                }
+                g_movie_last_l = 0.0f;
+                g_movie_last_r = 0.0f;
+                g_movie_primed = 0;
             }
             uint32_t consumed = (uint32_t)g_movie_pos;
             if (consumed > m_avail) consumed = m_avail;
@@ -978,9 +1017,24 @@ void audio_win32_movie_audio_begin(int sample_rate, int channels) {
     g_movie_ch     = (channels == 1) ? 1 : 2;
     g_movie_wr     = 0u;
     g_movie_rd     = 0u;
+    g_movie_primed = 0;
     g_movie_pos    = 0.0;
+    g_movie_last_l = 0.0f;
+    g_movie_last_r = 0.0f;
     g_movie_duck   = 1;
     g_movie_active = 1;
+    LeaveCriticalSection(&g_cs);
+}
+
+void audio_win32_movie_audio_set_format(int sample_rate, int channels) {
+    if (!g_cs_init) return;
+    EnterCriticalSection(&g_cs);
+    if (sample_rate >= 8000 && sample_rate <= 96000) {
+        g_movie_rate = sample_rate;
+    }
+    if (channels == 1 || channels == 2) {
+        g_movie_ch = channels;
+    }
     LeaveCriticalSection(&g_cs);
 }
 
@@ -989,9 +1043,12 @@ void audio_win32_movie_audio_end(void) {
     g_movie_duck   = 0;
     if (!g_cs_init) return;
     EnterCriticalSection(&g_cs);
-    g_movie_wr  = 0u;
-    g_movie_rd  = 0u;
-    g_movie_pos = 0.0;
+    g_movie_wr     = 0u;
+    g_movie_rd     = 0u;
+    g_movie_primed = 0;
+    g_movie_pos    = 0.0;
+    g_movie_last_l = 0.0f;
+    g_movie_last_r = 0.0f;
     LeaveCriticalSection(&g_cs);
 }
 
